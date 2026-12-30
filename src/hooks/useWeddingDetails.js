@@ -89,7 +89,9 @@ export function useWeddingDetails(workspaceKey) {
               if (!active) return;
               console.error('weddingDetails listener error:', err);
               setError(
-                'Unable to sync wedding details. Please verify Firestore rules and access link.'
+                err?.code === 'permission-denied'
+                  ? 'Firestore permission denied. Please deploy the latest firestore.rules to your Firebase project.'
+                  : 'Unable to sync wedding details. Please verify your Firebase configuration, Firestore rules, and share link.'
               );
               setLoading(false);
             }

@@ -13,8 +13,10 @@ service cloud.firestore {
       return key.matches('^[a-f0-9]{64}$');
     }
 
-    // Optional defense-in-depth: uncomment the line below (and set VITE_FIREBASE_USE_ANON_AUTH=true)
-    // after enabling Anonymous Sign-in in Firebase Console -> Authentication -> Sign-in method.
+    // Optional defense-in-depth: uncomment `return request.auth != null;`
+    // (and remove `return true;`) after enabling Anonymous Sign-in in
+    // Firebase Console -> Authentication -> Sign-in method and setting
+    // VITE_FIREBASE_USE_ANON_AUTH=true in .env and Vercel.
     function isAuthorizedClient() {
       // return request.auth != null;
       return true;
@@ -24,8 +26,11 @@ service cloud.firestore {
       return val is string && val.size() > 0 && val.size() <= maxLen;
     }
 
-    function isOptionalString(val, maxLen) {
-      return val == null || (val is string && val.size() <= maxLen);
+    // Safely checks optional string fields even when the field is absent from the document.
+    function isOptionalFieldString(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
     }
 
     function isNonNegativeNumber(val) {
@@ -57,8 +62,9 @@ service cloud.firestore {
           && docId == 'main'
           && (!('weddingName' in request.resource.data) || isNonEmptyString(request.resource.data.weddingName, 140))
           && (!('totalBudget' in request.resource.data) || isNonNegativeNumber(request.resource.data.totalBudget))
-          && (!('weddingDate' in request.resource.data) || isOptionalString(request.resource.data.weddingDate, 20))
-          && (!('currency' in request.resource.data) || isNonEmptyString(request.resource.data.currency, 8));
+          && isOptionalFieldString(request.resource.data, 'weddingDate', 20)
+          && (!('currency' in request.resource.data) || isNonEmptyString(request.resource.data.currency, 8))
+          && (!('categoryBudgets' in request.resource.data) || request.resource.data.categoryBudgets is map);
         allow delete: if false;
       }
 
@@ -74,11 +80,13 @@ service cloud.firestore {
           && request.resource.data.amountPaid <= request.resource.data.amount + 0.01
           && isValidStatus(request.resource.data.paymentStatus)
           && isNonEmptyString(request.resource.data.date, 20)
-          && isOptionalString(request.resource.data.function, 80)
-          && isOptionalString(request.resource.data.vendorName, 140)
-          && isOptionalString(request.resource.data.paidBy, 100)
-          && isOptionalString(request.resource.data.paymentMethod, 40)
-          && isOptionalString(request.resource.data.notes, 1000);
+          && isOptionalFieldString(request.resource.data, 'function', 80)
+          && isOptionalFieldString(request.resource.data, 'vendorName', 140)
+          && isOptionalFieldString(request.resource.data, 'paidBy', 100)
+          && isOptionalFieldString(request.resource.data, 'paymentMethod', 40)
+          && isOptionalFieldString(request.resource.data, 'nextPaymentDate', 20)
+          && isOptionalFieldString(request.resource.data, 'notes', 1000)
+          && isOptionalFieldString(request.resource.data, 'sourceFutureExpenseId', 120);
         allow delete: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
       }
 
@@ -91,7 +99,13 @@ service cloud.firestore {
           && isNonEmptyString(request.resource.data.category, 80)
           && isPositiveNumber(request.resource.data.expectedAmount)
           && isValidPriority(request.resource.data.priority)
-          && request.resource.data.status == 'Planned';
+          // Allow 'Converted' on create so safe migration of local backups preserves converted history
+          && request.resource.data.status in ['Planned', 'Converted']
+          && isOptionalFieldString(request.resource.data, 'expectedDate', 20)
+          && isOptionalFieldString(request.resource.data, 'function', 80)
+          && isOptionalFieldString(request.resource.data, 'vendorName', 140)
+          && isOptionalFieldString(request.resource.data, 'notes', 1000)
+          && isOptionalFieldString(request.resource.data, 'convertedExpenseId', 120);
         allow update: if isValidWorkspaceKey(weddingKey)
           && isAuthorizedClient()
           && isNonEmptyString(request.resource.data.title, 180)
@@ -99,6 +113,11 @@ service cloud.firestore {
           && isPositiveNumber(request.resource.data.expectedAmount)
           && isValidPriority(request.resource.data.priority)
           && request.resource.data.status in ['Planned', 'Converted']
+          && isOptionalFieldString(request.resource.data, 'expectedDate', 20)
+          && isOptionalFieldString(request.resource.data, 'function', 80)
+          && isOptionalFieldString(request.resource.data, 'vendorName', 140)
+          && isOptionalFieldString(request.resource.data, 'notes', 1000)
+          && isOptionalFieldString(request.resource.data, 'convertedExpenseId', 120)
           // Guard against reverting a Converted item back to Planned (prevents double counting)
           && !(resource.data.status == 'Converted' && request.resource.data.status == 'Planned');
         allow delete: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
@@ -112,8 +131,8 @@ service cloud.firestore {
           && isNonEmptyString(request.resource.data.expenseId, 100)
           && isPositiveNumber(request.resource.data.amount)
           && isNonEmptyString(request.resource.data.paymentDate, 20)
-          && isOptionalString(request.resource.data.paymentMethod, 40)
-          && isOptionalString(request.resource.data.notes, 500);
+          && isOptionalFieldString(request.resource.data, 'paymentMethod', 40)
+          && isOptionalFieldString(request.resource.data, 'notes', 500);
         allow delete: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
       }
 

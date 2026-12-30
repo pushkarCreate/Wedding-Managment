@@ -53,6 +53,13 @@ import {
   deleteInstallmentPayment,
   markExpenseFullyPaid,
 } from './services/paymentService';
+import {
+  inspectLocalBackup,
+  migrateDataToFirestore,
+  mergeBackupIntoLocalStore,
+  exportFullBackupJson,
+  parseBackupJson,
+} from './services/migrationService';
 
 import {
   calculateSummary,
@@ -103,6 +110,7 @@ export default function App() {
     onConfirm: null,
   });
   const [confirmLoading, setConfirmLoading] = useState(false);
+  const [dismissMigrationBanner, setDismissMigrationBanner] = useState(false);
 
   // Derive SHA-256 workspaceKey whenever accessToken changes
   useEffect(() => {
@@ -428,6 +436,107 @@ export default function App() {
     showToast('Excel-compatible CSV report downloaded.');
   };
 
+  // Recoverable localStorage backup (checked strictly without modifying or deleting it)
+  const localBackupInfo = useMemo(() => {
+    if (!isFirebaseLive || !workspaceKey) return null;
+    return inspectLocalBackup(workspaceKey);
+  }, [isFirebaseLive, workspaceKey]);
+
+  const handleExportBackupJson = () => {
+    exportFullBackupJson({
+      accessToken,
+      workspaceKey,
+      weddingDetails,
+      expenses,
+      futureExpenses,
+      categories,
+      functions,
+      payments,
+    });
+    showToast('Full JSON backup downloaded (includes your secret key and all records).');
+  };
+
+  const formatMigrationSummary = (report) => {
+    const added =
+      report.expensesAdded + report.futureAdded + report.paymentsAdded;
+    const skipped =
+      report.expensesSkipped + report.futureSkipped + report.paymentsSkipped;
+    return `Migration complete: added ${report.expensesAdded} expenses, ${report.futureAdded} planned items, ${report.paymentsAdded} payments (${skipped} existing record${
+      skipped === 1 ? '' : 's'
+    } safely skipped to prevent duplicates).${
+      added === 0 ? ' Everything was already synced.' : ''
+    } Original local backup was kept intact.`;
+  };
+
+  const handleMigrateLocalToFirestore = async () => {
+    const backup = inspectLocalBackup(workspaceKey);
+    if (!backup) {
+      throw new Error('No local browser data was found for this tracker.');
+    }
+    const report = await migrateDataToFirestore(workspaceKey, backup.store);
+    const message = formatMigrationSummary(report);
+    setDismissMigrationBanner(true);
+    showToast('Local wedding data safely migrated to Firestore!', 'success', 5500);
+    return message;
+  };
+
+  const handleImportBackupJson = async (rawText) => {
+    const parsed = parseBackupJson(rawText);
+    const targetToken =
+      parsed.accessToken && extractTokenFromInput(parsed.accessToken)
+        ? extractTokenFromInput(parsed.accessToken)
+        : accessToken;
+    const targetKey = targetToken
+      ? await deriveWorkspaceKey(targetToken)
+      : workspaceKey;
+
+    if (!targetKey) {
+      throw new Error('Could not determine wedding tracker key from backup file.');
+    }
+
+    let report;
+    if (isFirebaseLive) {
+      report = await migrateDataToFirestore(targetKey, parsed.data);
+    } else {
+      report = mergeBackupIntoLocalStore(targetKey, parsed.data);
+    }
+
+    if (targetToken && targetToken !== accessToken) {
+      writeTokenToUrl(targetToken);
+      setSavedToken(targetToken);
+      setAccessToken(targetToken);
+    }
+
+    const message = formatMigrationSummary(report);
+    showToast('Backup restored without overwriting or duplicating records!', 'success', 5500);
+    return message;
+  };
+
+  const handleRestoreFromGate = async (rawText) => {
+    const parsed = parseBackupJson(rawText);
+    const token =
+      parsed.accessToken && extractTokenFromInput(parsed.accessToken)
+        ? extractTokenFromInput(parsed.accessToken)
+        : generateAccessToken();
+    const key = await deriveWorkspaceKey(token);
+
+    if (isFirebaseLive) {
+      await migrateDataToFirestore(key, parsed.data);
+    } else {
+      mergeBackupIntoLocalStore(key, parsed.data);
+    }
+
+    writeTokenToUrl(token);
+    setSavedToken(token);
+    setAccessToken(token);
+    setActivePage('dashboard');
+    showToast(
+      'Backup restored! Your original tracker key and expenses are loaded.',
+      'success',
+      5500
+    );
+  };
+
   const openAddExpense = (defaultFn = '') => {
     setEditingExpense(null);
     setExpenseDefaultFn(defaultFn);
@@ -461,6 +570,7 @@ export default function App() {
       <AccessGate
         onCreateNew={handleCreateNewWorkspace}
         onJoinWithToken={handleJoinWithToken}
+        onRestoreBackup={handleRestoreFromGate}
         savedToken={savedToken}
         onResumeSaved={handleJoinWithToken}
       />
@@ -503,6 +613,33 @@ export default function App() {
             <div className="no-print mb-5 rounded-2xl bg-rose-50 border border-rose-200 px-4 py-3 flex items-start gap-3 text-sm text-rose-800">
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
               <p>{syncError}</p>
+            </div>
+          )}
+
+          {isFirebaseLive && localBackupInfo && !dismissMigrationBanner && (
+            <div className="no-print mb-5 rounded-2xl bg-cream border border-gold px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs sm:text-sm text-maroon-dark shadow-xs">
+              <p>
+                <strong>Local backup detected:</strong> Found{' '}
+                {localBackupInfo.counts.expenses} expenses and{' '}
+                {localBackupInfo.counts.futureExpenses} planned items saved in this browser.
+                Move them safely to Firestore without deleting your local copy.
+              </p>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActivePage('settings')}
+                  className="px-3.5 py-1.5 rounded-lg bg-maroon text-cream text-xs font-medium hover:bg-maroon-dark transition-colors"
+                >
+                  Review & Migrate
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissMigrationBanner(true)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs text-ink-muted hover:text-ink"
+                >
+                  Dismiss
+                </button>
+              </div>
             </div>
           )}
 
@@ -604,6 +741,10 @@ export default function App() {
               categories={categories}
               functions={functions}
               isFirebaseLive={isFirebaseLive}
+              localBackupInfo={localBackupInfo}
+              onMigrateLocalToFirestore={handleMigrateLocalToFirestore}
+              onExportBackupJson={handleExportBackupJson}
+              onImportBackupJson={handleImportBackupJson}
               onSaveDetails={handleSaveWeddingDetails}
               onAddCategory={handleAddCategory}
               onDeleteCategory={handleDeleteCategoryRequest}

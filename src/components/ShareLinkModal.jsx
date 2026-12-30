@@ -1,7 +1,18 @@
 import { useState } from 'react';
-import { Copy, Check, ShieldCheck, RefreshCw, MessageCircle } from 'lucide-react';
+import {
+  Copy,
+  Check,
+  ShieldCheck,
+  RefreshCw,
+  MessageCircle,
+  AlertTriangle,
+} from 'lucide-react';
 import { Modal } from './Modal';
-import { buildShareLink } from '../utils/accessToken';
+import {
+  buildShareLink,
+  getConfiguredPublicUrl,
+  isRunningLocally,
+} from '../utils/accessToken';
 
 export function ShareLinkModal({
   open,
@@ -16,7 +27,13 @@ export function ShareLinkModal({
   const [pasteInput, setPasteInput] = useState('');
   const [switchError, setSwitchError] = useState('');
 
+  const runningLocal = isRunningLocally();
+  const configuredPublicUrl = getConfiguredPublicUrl();
   const shareUrl = buildShareLink(accessToken);
+  const localDevUrl = runningLocal
+    ? buildShareLink(accessToken, { preferLocal: true })
+    : '';
+  const usingPublicFromLocal = runningLocal && Boolean(configuredPublicUrl);
 
   const handleCopy = async () => {
     try {
@@ -67,11 +84,26 @@ export function ShareLinkModal({
               <code className="bg-white/80 px-1 rounded">#k=...</code>). It is never sent in HTTP headers and Firestore stores only its SHA-256 hash.
               {!isFirebaseLive && (
                 <span className="block mt-1 font-medium text-amber-800">
-                  Note: You are currently in Local Mode. Configure Firebase in .env for real-time sharing across family phones.
+                  Note: You are currently in Local Mode. Configure Firebase in .env / Vercel for real-time sharing across family phones.
                 </span>
               )}
             </p>
           </div>
+
+          {runningLocal && !configuredPublicUrl && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 flex items-start gap-2 text-xs text-amber-900">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+              <p>
+                You are viewing on <strong>localhost</strong>. This link only works on this computer. Set <code className="bg-white/80 px-1 rounded">VITE_PUBLIC_APP_URL</code> in <code className="bg-white/80 px-1 rounded">.env</code> or open the live Vercel website to generate a shareable family link.
+              </p>
+            </div>
+          )}
+
+          {usingPublicFromLocal && (
+            <p className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+              Generated using your live production URL (<strong>{configuredPublicUrl}</strong>) with your exact secret key preserved.
+            </p>
+          )}
 
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -98,6 +130,12 @@ export function ShareLinkModal({
               )}
             </button>
           </div>
+
+          {usingPublicFromLocal && localDevUrl && (
+            <p className="text-[11px] text-ink-soft font-mono truncate">
+              Local dev URL: {localDevUrl}
+            </p>
+          )}
 
           <a
             href={`https://wa.me/?text=${whatsappText}`}

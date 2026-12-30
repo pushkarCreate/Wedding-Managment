@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Save,
   Plus,
@@ -8,16 +8,24 @@ import {
   ShieldCheck,
   Cloud,
   HardDrive,
+  Download,
+  Upload,
+  CloudUpload,
 } from 'lucide-react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { CURRENCY_OPTIONS } from '../constants/defaults';
 import { parseAmount } from '../utils/currency';
+import { missingFirebaseVars } from '../firebase/config';
 
 export function Settings({
   weddingDetails,
   categories = [],
   functions = [],
   isFirebaseLive,
+  localBackupInfo,
+  onMigrateLocalToFirestore,
+  onExportBackupJson,
+  onImportBackupJson,
   onSaveDetails,
   onAddCategory,
   onDeleteCategory,
@@ -36,7 +44,10 @@ export function Settings({
   const [newFunction, setNewFunction] = useState('');
   const [resetOpen, setResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [migrating, setMigrating] = useState(false);
+  const [migrationMessage, setMigrationMessage] = useState('');
   const [error, setError] = useState('');
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     setWeddingName(weddingDetails?.weddingName || '');
@@ -100,6 +111,38 @@ export function Settings({
       setResetOpen(false);
     } finally {
       setResetting(false);
+    }
+  };
+
+  const handleMigrateClick = async () => {
+    setError('');
+    setMigrationMessage('');
+    setMigrating(true);
+    try {
+      const msg = await onMigrateLocalToFirestore?.();
+      if (msg) setMigrationMessage(msg);
+    } catch (err) {
+      setError(err?.message || 'Migration failed. Your local data was NOT deleted.');
+    } finally {
+      setMigrating(false);
+    }
+  };
+
+  const handleImportFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    setMigrationMessage('');
+    setMigrating(true);
+    try {
+      const text = await file.text();
+      const msg = await onImportBackupJson?.(text);
+      if (msg) setMigrationMessage(msg);
+    } catch (err) {
+      setError(err?.message || 'Could not import backup file.');
+    } finally {
+      setMigrating(false);
     }
   };
 
@@ -199,35 +242,112 @@ export function Settings({
       </form>
 
       {/* Sync & Family Access */}
-      <div className="wedding-card p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            {isFirebaseLive ? (
-              <Cloud className="w-5 h-5 text-emerald-700" />
-            ) : (
-              <HardDrive className="w-5 h-5 text-gold-dark" />
-            )}
-            <h3 className="font-display text-lg font-semibold text-maroon-dark">
+      <div className="wedding-card p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              {isFirebaseLive ? (
+                <Cloud className="w-5 h-5 text-emerald-700" />
+              ) : (
+                <HardDrive className="w-5 h-5 text-gold-dark" />
+              )}
+              <h3 className="font-display text-lg font-semibold text-maroon-dark">
+                {isFirebaseLive
+                  ? 'Firebase Firestore Connected'
+                  : 'Running in Local Mode (Browser Storage)'}
+              </h3>
+            </div>
+            <p className="text-xs text-ink-muted max-w-xl leading-relaxed flex items-start gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
               {isFirebaseLive
-                ? 'Firebase Firestore Connected'
-                : 'Running in Local Mode'}
-            </h3>
+                ? 'Real-time multi-device sync is active behind your private 256-bit shared family link.'
+                : 'Your data is safely saved in this browser only. Add real Firebase credentials to .env (local) and Vercel Environment Variables to sync across all family phones.'}
+            </p>
+            {!isFirebaseLive && missingFirebaseVars.length > 0 && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2">
+                Missing / placeholder variables:{' '}
+                <code className="font-mono">{missingFirebaseVars.join(', ')}</code>
+              </p>
+            )}
           </div>
-          <p className="text-xs text-ink-muted max-w-xl leading-relaxed flex items-start gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-            {isFirebaseLive
-              ? 'Real-time multi-device sync is active behind your private 256-bit shared family link.'
-              : 'Your data is safely saved in this browser. Add your Firebase credentials to .env to sync across all family phones in real time.'}
-          </p>
+          <button
+            type="button"
+            onClick={onOpenShare}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gold/60 bg-cream text-maroon-dark text-sm font-medium hover:bg-gold-soft transition-colors shrink-0"
+          >
+            <Share2 className="w-4 h-4 text-gold-dark" />
+            Manage Share Link
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onOpenShare}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-gold/60 bg-cream text-maroon-dark text-sm font-medium hover:bg-gold-soft transition-colors shrink-0"
-        >
-          <Share2 className="w-4 h-4 text-gold-dark" />
-          Manage Share Link
-        </button>
+
+        {/* Safe Backup & Cloud Migration Controls */}
+        <div className="pt-4 border-t border-border-warm space-y-3">
+          <div>
+            <h4 className="font-display text-base font-semibold text-maroon-dark">
+              Backup & Safe Cloud Migration
+            </h4>
+            <p className="text-xs text-ink-muted mt-0.5 leading-relaxed">
+              Export a full JSON backup from localhost or migrate existing local expenses into Firestore safely. Original local data is never deleted and duplicates are automatically skipped.
+            </p>
+          </div>
+
+          {migrationMessage && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-900">
+              {migrationMessage}
+            </div>
+          )}
+
+          {isFirebaseLive && localBackupInfo && (
+            <div className="rounded-xl bg-cream border border-gold/60 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-maroon-dark">
+                <p className="font-semibold">
+                  Local data found on this browser for this tracker
+                </p>
+                <p className="text-ink-muted mt-0.5">
+                  {localBackupInfo.counts.expenses} expenses,{' '}
+                  {localBackupInfo.counts.futureExpenses} planned items,{' '}
+                  {localBackupInfo.counts.payments} payments.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleMigrateClick}
+                disabled={migrating}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-maroon text-cream text-xs font-medium hover:bg-maroon-dark transition-colors disabled:opacity-60 shrink-0"
+              >
+                <CloudUpload className="w-4 h-4" />
+                {migrating ? 'Migrating...' : 'Migrate to Firestore'}
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onExportBackupJson}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-border-warm bg-white text-ink text-xs font-medium hover:bg-cream transition-colors"
+            >
+              <Download className="w-4 h-4 text-maroon" />
+              Export Full Backup (JSON)
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={migrating}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-border-warm bg-white text-ink text-xs font-medium hover:bg-cream transition-colors disabled:opacity-60"
+            >
+              <Upload className="w-4 h-4 text-gold-dark" />
+              {migrating ? 'Importing...' : 'Import / Restore Backup (JSON)'}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={handleImportFileChange}
+            />
+          </div>
+        </div>
       </div>
 
       {/* Categories & Functions */}

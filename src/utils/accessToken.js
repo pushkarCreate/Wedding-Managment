@@ -112,9 +112,81 @@ export function clearSavedToken() {
   }
 }
 
-export function buildShareLink(token) {
-  if (typeof window === 'undefined' || !token) return '';
-  return `${window.location.origin}${window.location.pathname}#${TOKEN_PARAM}=${encodeURIComponent(token)}`;
+function normalizeOrigin(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+export function isLocalHostname(hostname) {
+  if (!hostname) return false;
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '0.0.0.0' ||
+    hostname.endsWith('.local')
+  );
+}
+
+export function isRunningLocally() {
+  if (typeof window === 'undefined') return false;
+  return isLocalHostname(window.location.hostname);
+}
+
+/**
+ * Returns the configured canonical public app URL (if set via VITE_PUBLIC_APP_URL).
+ */
+export function getConfiguredPublicUrl() {
+  const envUrl =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? import.meta.env.VITE_PUBLIC_APP_URL
+      : '';
+  return normalizeOrigin(envUrl);
+}
+
+/**
+ * Builds a share link preserving the exact secret key in the URL fragment (#k=<token>).
+ * - In production, automatically uses window.location.origin (never hardcodes localhost).
+ * - In local development, prefers VITE_PUBLIC_APP_URL if configured so copied links
+ *   work immediately for family members on other devices.
+ */
+export function buildShareLink(token, options = {}) {
+  if (!token) return '';
+  const encoded = encodeURIComponent(token);
+
+  if (options.baseUrl) {
+    const clean = normalizeOrigin(options.baseUrl);
+    if (clean) return `${clean}/#${TOKEN_PARAM}=${encoded}`;
+  }
+
+  if (typeof window === 'undefined') {
+    const envBase = getConfiguredPublicUrl();
+    return envBase ? `${envBase}/#${TOKEN_PARAM}=${encoded}` : '';
+  }
+
+  const currentOrigin = `${window.location.origin}${window.location.pathname}`.replace(
+    /\/+$/,
+    ''
+  );
+  const runningLocal = isLocalHostname(window.location.hostname);
+  const publicBase = getConfiguredPublicUrl();
+
+  // If on localhost and a public production URL is configured, default share links to production
+  // unless caller explicitly requests the local link.
+  if (runningLocal && !options.preferLocal && publicBase) {
+    return `${publicBase}/#${TOKEN_PARAM}=${encoded}`;
+  }
+
+  return `${currentOrigin}/#${TOKEN_PARAM}=${encoded}`;
 }
 
 /**

@@ -4,7 +4,7 @@
  * Uses the exact same collection structure & SHA-256 workspace key isolation as Firestore.
  */
 
-const STORAGE_PREFIX = 'vivahledger_store_v1_';
+export const STORAGE_PREFIX = 'vivahledger_store_v1_';
 const listeners = new Map();
 let channel = null;
 
@@ -51,6 +51,44 @@ export function readLocalStore(workspaceKey) {
     };
   } catch {
     return createEmptyStore();
+  }
+}
+
+export function hasLocalStoreKey(workspaceKey) {
+  try {
+    return Boolean(localStorage.getItem(STORAGE_PREFIX + workspaceKey));
+  } catch {
+    return false;
+  }
+}
+
+export function hasMeaningfulLocalData(store) {
+  if (!store) return false;
+  const hasExpenses = Array.isArray(store.expenses) && store.expenses.length > 0;
+  const hasFuture =
+    Array.isArray(store.futureExpenses) && store.futureExpenses.length > 0;
+  const hasPayments = Array.isArray(store.payments) && store.payments.length > 0;
+  const hasBudget = Number(store.weddingDetails?.totalBudget) > 0;
+  const hasDate = Boolean(store.weddingDetails?.weddingDate);
+  const hasCustomName =
+    Boolean(store.weddingDetails?.weddingName) &&
+    store.weddingDetails.weddingName !== 'Our Family Wedding';
+  return hasExpenses || hasFuture || hasPayments || hasBudget || hasDate || hasCustomName;
+}
+
+export function listLocalWorkspaceKeys() {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(STORAGE_PREFIX)) {
+        const workspaceKey = key.slice(STORAGE_PREFIX.length);
+        if (/^[a-f0-9]{64}$/.test(workspaceKey)) keys.push(workspaceKey);
+      }
+    }
+    return keys;
+  } catch {
+    return [];
   }
 }
 

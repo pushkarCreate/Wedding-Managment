@@ -9,6 +9,8 @@ import {
   Calendar,
   TrendingUp,
   Plus,
+  Equal,
+  Calculator,
 } from 'lucide-react';
 import { SummaryCard } from '../components/SummaryCard';
 import { CategoryDonutChart, PlannedVsActualChart } from '../components/Charts';
@@ -147,10 +149,10 @@ export function Dashboard({
                 </p>
               ) : (
                 <p>
-                  <span className="font-semibold">Projected Budget Alert:</span>{' '}
-                  Actual + planned future expenses (
+                  <span className="font-semibold">Final Total Alert:</span>{' '}
+                  Already spent + future expenses (
                   {formatCurrency(summary.projectedSpending, currency)}) exceed
-                  your budget by{' '}
+                  your total budget by{' '}
                   <span className="font-semibold">
                     {formatCurrency(Math.abs(summary.projectedRemaining), currency)}
                   </span>
@@ -168,108 +170,230 @@ export function Dashboard({
           </div>
         )}
 
-      {/* Four Major Summary Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <SummaryCard
-          title="Total Wedding Budget"
-          value={formatCurrency(summary.totalBudget, currency)}
-          subtitle={
-            summary.totalBudget > 0
-              ? 'Overall family budget set'
-              : 'Click Edit to set your budget'
-          }
-          icon={PiggyBank}
-          accent="gold"
-        />
-        <SummaryCard
-          title="Total Expense"
-          value={formatCurrency(summary.totalActualExpenses, currency)}
-          subtitle={`${summary.expenseCount} actual expense${
-            summary.expenseCount === 1 ? '' : 's'
-          } recorded`}
-          badge={
-            summary.totalPending > 0
-              ? `${formatCurrency(summary.totalPending, currency, {
-                  compact: true,
-                })} due`
-              : summary.expenseCount > 0
-              ? 'All paid'
-              : undefined
-          }
-          badgeTone={summary.totalPending > 0 ? 'warn' : 'good'}
-          icon={ReceiptIndianRupee}
-          accent="maroon"
-        />
-        <SummaryCard
-          title="Future Expenses"
-          value={formatCurrency(summary.totalFutureExpenses, currency)}
-          subtitle={`${summary.activeFutureCount} planned item${
-            summary.activeFutureCount === 1 ? '' : 's'
-          } remaining`}
-          icon={CalendarClock}
-          accent="royal"
-        />
-        <SummaryCard
-          title="Remaining Budget"
-          value={formatCurrency(summary.remainingBudget, currency)}
-          subtitle={
-            summary.totalBudget > 0
-              ? summary.remainingBudget >= 0
-                ? 'Available for spending'
-                : 'Over overall budget'
-              : 'Set a budget to track'
-          }
-          badge={
-            summary.totalBudget > 0
-              ? `${summary.utilizationPct}% used`
-              : undefined
-          }
-          badgeTone={
-            summary.alertLevel === 'exceeded' ||
-            summary.alertLevel === 'critical'
-              ? 'danger'
-              : summary.alertLevel === 'warning'
-              ? 'warn'
-              : 'good'
-          }
-          icon={Wallet}
-          accent={summary.remainingBudget < 0 ? 'danger' : 'emerald'}
-        />
+      {/* Clear Step-by-Step Summary: Done + Future = Final Amount, then Remaining & Total Budget */}
+      <section className="space-y-4">
+        {/* Equation Card: Already Spent + Future Expenses = Final Total Amount */}
+        <div className="wedding-card p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-3.5">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-maroon/10 text-maroon flex items-center justify-center shrink-0">
+                <Calculator className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="font-display text-base sm:text-lg font-semibold text-maroon-dark leading-tight">
+                  Expense Total Breakdown
+                </h3>
+                <p className="text-[11px] sm:text-xs text-ink-muted">
+                  Already spent plus planned future expenses equals your final wedding amount
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col lg:flex-row lg:items-stretch gap-2.5 lg:gap-2">
+            {/* Step 1: Already Spent (Done) */}
+            <div className="flex-1 rounded-xl border border-maroon/20 bg-cream/55 p-4 flex flex-col justify-between gap-2">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.07em] text-maroon">
+                  Already Spent (Done)
+                </span>
+                <ReceiptIndianRupee className="w-4 h-4 text-maroon shrink-0" />
+              </div>
+              <p className="font-display text-2xl sm:text-[1.7rem] font-bold text-maroon-dark tabular-nums leading-tight">
+                {formatCurrency(summary.totalActualExpenses, currency)}
+              </p>
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-ink-muted pt-1.5 border-t border-border-warm/70">
+                <span>
+                  {summary.expenseCount} done expense
+                  {summary.expenseCount === 1 ? '' : 's'}
+                </span>
+                {summary.totalPending > 0 ? (
+                  <span className="font-medium text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded-full">
+                    {formatCurrency(summary.totalPending, currency, {
+                      compact: true,
+                    })}{' '}
+                    pending
+                  </span>
+                ) : summary.expenseCount > 0 ? (
+                  <span className="font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">
+                    All paid
+                  </span>
+                ) : null}
+              </div>
+            </div>
+
+            {/* + Symbol */}
+            <div className="flex items-center justify-center shrink-0 py-0.5 lg:py-0">
+              <span
+                className="w-8 h-8 rounded-full bg-gold-soft border border-gold/60 text-maroon-dark flex items-center justify-center shadow-xs"
+                aria-hidden="true"
+              >
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+              </span>
+            </div>
+
+            {/* Step 2: Future Expenses */}
+            <div className="flex-1 rounded-xl border border-royal/20 bg-cream/55 p-4 flex flex-col justify-between gap-2">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.07em] text-royal">
+                  Future Expenses (Planned)
+                </span>
+                <CalendarClock className="w-4 h-4 text-royal shrink-0" />
+              </div>
+              <p className="font-display text-2xl sm:text-[1.7rem] font-bold text-ink tabular-nums leading-tight">
+                {formatCurrency(summary.totalFutureExpenses, currency)}
+              </p>
+              <p className="text-[11px] text-ink-muted pt-1.5 border-t border-border-warm/70">
+                {summary.activeFutureCount} upcoming item
+                {summary.activeFutureCount === 1 ? '' : 's'} not yet spent
+              </p>
+            </div>
+
+            {/* = Symbol */}
+            <div className="flex items-center justify-center shrink-0 py-0.5 lg:py-0">
+              <span
+                className="w-8 h-8 rounded-full bg-maroon text-gold-light border border-gold/60 flex items-center justify-center shadow-xs"
+                aria-hidden="true"
+              >
+                <Equal className="w-4 h-4 stroke-[2.5]" />
+              </span>
+            </div>
+
+            {/* Step 3: Final Total Amount (Done + Future) */}
+            <div className="flex-1 rounded-xl border-2 border-gold bg-gradient-to-br from-maroon-dark via-maroon to-royal text-cream p-4 flex flex-col justify-between gap-2 shadow-md">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.07em] text-gold-light">
+                  Final Total Amount
+                </span>
+                <TrendingUp className="w-4 h-4 text-gold shrink-0" />
+              </div>
+              <p className="font-display text-2xl sm:text-[1.75rem] font-bold text-white tabular-nums leading-tight">
+                {formatCurrency(summary.projectedSpending, currency)}
+              </p>
+              <div className="flex items-center justify-between gap-2 text-[11px] text-cream/85 pt-1.5 border-t border-gold/30">
+                <span>Already Spent + Future</span>
+                {summary.totalBudget > 0 && (
+                  <span
+                    className={`font-semibold px-2 py-0.5 rounded-full ${
+                      summary.projectedAlertLevel === 'exceeded'
+                        ? 'bg-rose-500/90 text-white'
+                        : summary.projectedAlertLevel === 'critical'
+                        ? 'bg-red-500/85 text-white'
+                        : summary.projectedAlertLevel === 'warning'
+                        ? 'bg-amber-400 text-maroon-dark'
+                        : 'bg-gold/25 text-gold-light'
+                    }`}
+                  >
+                    {summary.projectedUtilizationPct}% of budget
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Budget Comparison Row: Remaining Budget & Total Wedding Budget */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <SummaryCard
+            title="Remaining Budget (After Final Total)"
+            value={formatCurrency(summary.projectedRemaining, currency)}
+            subtitle={
+              summary.totalBudget > 0
+                ? summary.projectedRemaining >= 0
+                  ? `Total Budget − Final Amount • Left before future: ${formatCurrency(
+                      summary.remainingBudget,
+                      currency
+                    )}`
+                  : `Over budget after planned costs • Left before future: ${formatCurrency(
+                      summary.remainingBudget,
+                      currency
+                    )}`
+                : 'Set a total budget to see remaining amount'
+            }
+            badge={
+              summary.totalBudget > 0
+                ? summary.projectedRemaining >= 0
+                  ? 'Within budget'
+                  : 'Over budget'
+                : undefined
+            }
+            badgeTone={
+              summary.projectedRemaining < 0
+                ? 'danger'
+                : summary.projectedAlertLevel === 'warning' ||
+                  summary.projectedAlertLevel === 'critical'
+                ? 'warn'
+                : 'good'
+            }
+            icon={Wallet}
+            accent={summary.projectedRemaining < 0 ? 'danger' : 'emerald'}
+          />
+
+          <SummaryCard
+            title="Total Wedding Budget"
+            value={formatCurrency(summary.totalBudget, currency)}
+            subtitle={
+              summary.totalBudget > 0
+                ? `Done so far: ${summary.utilizationPct}% • Done + Future: ${summary.projectedUtilizationPct}%`
+                : 'Click "Edit Wedding Details" to set your budget'
+            }
+            badge={
+              summary.totalBudget > 0
+                ? `${summary.projectedUtilizationPct}% total used`
+                : undefined
+            }
+            badgeTone={
+              summary.projectedAlertLevel === 'exceeded' ||
+              summary.projectedAlertLevel === 'critical'
+                ? 'danger'
+                : summary.projectedAlertLevel === 'warning'
+                ? 'warn'
+                : 'neutral'
+            }
+            icon={PiggyBank}
+            accent="gold"
+          />
+        </div>
       </section>
 
-      {/* Budget Utilization & Projected Spending Card */}
+      {/* Budget Utilization Progress Bar */}
       <section className="wedding-card p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-lg font-semibold text-maroon-dark flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-gold-dark" />
-              Budget Utilization & Projected Spending
+              Budget Utilization
             </h3>
             <p className="text-xs text-ink-muted mt-0.5">
-              Projected Spending = Total Actual Expenses + Active Future Expected Expenses
+              Dark bar shows already spent; gold bar adds future planned expenses up to the final total.
             </p>
           </div>
-          <div className="text-left sm:text-right">
-            <p className="text-[11px] uppercase tracking-wider text-ink-soft font-semibold">
-              Projected Spending
-            </p>
-            <p className="font-display text-xl font-bold text-maroon-dark tabular-nums">
-              {formatCurrency(summary.projectedSpending, currency)}
-            </p>
-          </div>
+          {summary.totalBudget > 0 && (
+            <div className="text-left sm:text-right">
+              <p className="text-[11px] uppercase tracking-wider text-ink-soft font-semibold">
+                Final Total vs Budget
+              </p>
+              <p className="font-display text-lg font-bold text-maroon-dark tabular-nums">
+                {formatCurrency(summary.projectedSpending, currency)}{' '}
+                <span className="text-sm font-sans font-normal text-ink-muted">
+                  / {formatCurrency(summary.totalBudget, currency)}
+                </span>
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="space-y-2">
           <div className="relative h-4 w-full rounded-full bg-gold-soft/80 border border-border-warm overflow-hidden">
-            {/* Projected ghost bar */}
+            {/* Final total (Done + Future) bar */}
             {summary.totalBudget > 0 && projectedBarWidth > clampedBarWidth && (
               <div
-                className="absolute inset-y-0 left-0 bg-gold/45 transition-all duration-500"
+                className="absolute inset-y-0 left-0 bg-gold/55 transition-all duration-500"
                 style={{ width: `${projectedBarWidth}%` }}
-                title={`Projected: ${summary.projectedUtilizationPct}%`}
+                title={`Final Total (Done + Future): ${summary.projectedUtilizationPct}%`}
               />
             )}
-            {/* Actual bar */}
+            {/* Already spent (Done) bar */}
             <div
               className={`relative h-full rounded-full transition-all duration-500 ${barColor}`}
               style={{ width: `${clampedBarWidth}%` }}
@@ -280,18 +404,22 @@ export function Dashboard({
             <div className="flex flex-wrap items-center gap-4">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-maroon" />
-                Actual: <strong className="text-ink">{formatCurrency(summary.totalActualExpenses, currency)}</strong>
+                Already Spent: <strong className="text-ink">{formatCurrency(summary.totalActualExpenses, currency)}</strong>
                 {summary.totalBudget > 0 && ` (${summary.utilizationPct}%)`}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-gold" />
-                Planned: <strong className="text-ink">{formatCurrency(summary.totalFutureExpenses, currency)}</strong>
+                Future Planned: <strong className="text-ink">{formatCurrency(summary.totalFutureExpenses, currency)}</strong>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-maroon-dark ring-1 ring-gold" />
+                Final Total: <strong className="text-maroon-dark">{formatCurrency(summary.projectedSpending, currency)}</strong>
               </span>
             </div>
             <span className="inline-flex items-center gap-1.5">
               Paid: <strong className="text-emerald-700">{formatCurrency(summary.totalPaid, currency)}</strong>
               <span className="text-border-warm">|</span>
-              Pending: <strong className="text-rose-700">{formatCurrency(summary.totalPending, currency)}</strong>
+              Pending Due: <strong className="text-rose-700">{formatCurrency(summary.totalPending, currency)}</strong>
             </span>
           </div>
         </div>

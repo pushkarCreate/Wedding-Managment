@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { ShieldCheck, ArrowRight, Sparkles, Link2 } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { ShieldCheck, ArrowRight, Sparkles, Link2, Upload } from 'lucide-react';
 import { WeddingMotif, GoldDivider } from './Ornament';
 import { extractTokenFromInput } from '../utils/accessToken';
 
 export function AccessGate({
   onCreateNew,
   onJoinWithToken,
+  onRestoreBackup,
   savedToken,
   onResumeSaved,
 }) {
@@ -15,6 +16,24 @@ export function AccessGate({
   const [weddingDate, setWeddingDate] = useState('');
   const [totalBudget, setTotalBudget] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(true);
+  const [restoring, setRestoring] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const handleRestoreFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onRestoreBackup) return;
+    setError('');
+    setRestoring(true);
+    try {
+      const text = await file.text();
+      await onRestoreBackup(text);
+    } catch (err) {
+      setError(err?.message || 'Could not restore backup file.');
+    } finally {
+      setRestoring(false);
+    }
+  };
 
   const handleCreate = (e) => {
     e.preventDefault();
@@ -191,6 +210,28 @@ export function AccessGate({
           )}
 
           <GoldDivider />
+
+          {onRestoreBackup && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-ink-muted bg-ivory border border-border-warm rounded-xl px-4 py-3">
+              <span>Moving existing expenses from localhost? Restore your JSON backup to keep your old link &amp; data.</span>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={restoring}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-gold/60 bg-white text-maroon-dark font-medium hover:bg-cream transition-colors shrink-0 disabled:opacity-60"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {restoring ? 'Restoring...' : 'Restore Backup'}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                onChange={handleRestoreFile}
+              />
+            </div>
+          )}
 
           <div className="flex items-start gap-2.5 text-xs text-ink-muted">
             <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
