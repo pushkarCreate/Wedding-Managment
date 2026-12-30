@@ -512,13 +512,28 @@ export default function App() {
     return message;
   };
 
-  const handleRestoreFromGate = async (rawText) => {
+  const handleRestoreFromGate = async (rawText, options = {}) => {
     const parsed = parseBackupJson(rawText);
-    const token =
-      parsed.accessToken && extractTokenFromInput(parsed.accessToken)
-        ? extractTokenFromInput(parsed.accessToken)
-        : generateAccessToken();
-    const key = await deriveWorkspaceKey(token);
+    const rawCandidate =
+      (parsed.accessToken && extractTokenFromInput(parsed.accessToken)) ||
+      (options.fallbackToken && extractTokenFromInput(options.fallbackToken));
+
+    if (!rawCandidate) {
+      throw new Error(
+        'Backup file is missing your original secret key. Please paste your original wedding link/key so we preserve your tracker instead of creating a new empty one.'
+      );
+    }
+
+    const key = await deriveWorkspaceKey(rawCandidate);
+    if (
+      parsed.workspaceKey &&
+      /^[a-f0-9]{64}$/.test(parsed.workspaceKey) &&
+      parsed.workspaceKey !== key
+    ) {
+      throw new Error(
+        'Secret key does not match the workspace key recorded in this backup file.'
+      );
+    }
 
     if (isFirebaseLive) {
       await migrateDataToFirestore(key, parsed.data);
@@ -526,12 +541,14 @@ export default function App() {
       mergeBackupIntoLocalStore(key, parsed.data);
     }
 
-    writeTokenToUrl(token);
-    setSavedToken(token);
-    setAccessToken(token);
+    writeTokenToUrl(rawCandidate);
+    setSavedToken(rawCandidate);
+    setAccessToken(rawCandidate);
     setActivePage('dashboard');
     showToast(
-      'Backup restored! Your original tracker key and expenses are loaded.',
+      isFirebaseLive
+        ? 'Backup restored to Firebase Firestore! Your original tracker key and expenses are preserved.'
+        : 'Backup restored! Your original tracker key and expenses are loaded.',
       'success',
       5500
     );
@@ -573,6 +590,7 @@ export default function App() {
         onRestoreBackup={handleRestoreFromGate}
         savedToken={savedToken}
         onResumeSaved={handleJoinWithToken}
+        isFirebaseLive={isFirebaseLive}
       />
     );
   }
