@@ -1,0 +1,139 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Deny all access by default — no unrestricted public reads/writes.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper: every wedding ledger is isolated under its SHA-256 hashed 256-bit share link token.
+    // The raw token stays ONLY in the URL fragment (#k=<token>) and is never stored here.
+    function isValidWorkspaceKey(key) {
+      return key.matches('^[a-f0-9]{64}$');
+    }
+
+    // Optional defense-in-depth: uncomment the line below (and set VITE_FIREBASE_USE_ANON_AUTH=true)
+    // after enabling Anonymous Sign-in in Firebase Console -> Authentication -> Sign-in method.
+    function isAuthorizedClient() {
+      // return request.auth != null;
+      return true;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isNonNegativeNumber(val) {
+      return (val is int || val is float) && val >= 0 && val <= 100000000000;
+    }
+
+    function isPositiveNumber(val) {
+      return (val is int || val is float) && val > 0 && val <= 100000000000;
+    }
+
+    function isValidStatus(status) {
+      return status in ['Paid', 'Partially Paid', 'Unpaid'];
+    }
+
+    function isValidPriority(priority) {
+      return priority in ['High', 'Medium', 'Low'];
+    }
+
+    // Disallow listing or enumerating all family weddings.
+    match /weddings/{weddingKey} {
+      allow list, get, create, update, delete: if false;
+
+      // Wedding Details (single document: main)
+      match /weddingDetails/{docId} {
+        allow get: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient() && docId == 'main';
+        allow list: if false;
+        allow create, update: if isValidWorkspaceKey(weddingKey)
+          && isAuthorizedClient()
+          && docId == 'main'
+          && (!('weddingName' in request.resource.data) || isNonEmptyString(request.resource.data.weddingName, 140))
+          && (!('totalBudget' in request.resource.data) || isNonNegativeNumber(request.resource.data.totalBudget))
+          && (!('weddingDate' in request.resource.data) || isOptionalString(request.resource.data.weddingDate, 20))
+          && (!('currency' in request.resource.data) || isNonEmptyString(request.resource.data.currency, 8));
+        allow delete: if false;
+      }
+
+      // Actual Expenses
+      match /expenses/{expenseId} {
+        allow read: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
+        allow create, update: if isValidWorkspaceKey(weddingKey)
+          && isAuthorizedClient()
+          && isNonEmptyString(request.resource.data.title, 180)
+          && isNonEmptyString(request.resource.data.category, 80)
+          && isPositiveNumber(request.resource.data.amount)
+          && isNonNegativeNumber(request.resource.data.amountPaid)
+          && request.resource.data.amountPaid <= request.resource.data.amount + 0.01
+          && isValidStatus(request.resource.data.paymentStatus)
+          && isNonEmptyString(request.resource.data.date, 20)
+          && isOptionalString(request.resource.data.function, 80)
+          && isOptionalString(request.resource.data.vendorName, 140)
+          && isOptionalString(request.resource.data.paidBy, 100)
+          && isOptionalString(request.resource.data.paymentMethod, 40)
+          && isOptionalString(request.resource.data.notes, 1000);
+        allow delete: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
+      }
+
+      // Future Planned Expenses
+      match /futureExpenses/{futureId} {
+        allow read: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
+        allow create: if isValidWorkspaceKey(weddingKey)
+          && isAuthorizedClient()
+          && isNonEmptyString(request.resource.data.title, 180)
+          && isNonEmptyString(request.resource.data.category, 80)
+          && isPositiveNumber(request.resource.data.expectedAmount)
+          && isValidPriority(request.resource.data.priority)
+          && request.resource.data.status == 'Planned';
+        allow update: if isValidWorkspaceKey(weddingKey)
+          && isAuthorizedClient()
+          && isNonEmptyString(request.resource.data.title, 180)
+          && isNonEmptyString(request.resource.data.category, 80)
+          && isPositiveNumber(request.resource.data.expectedAmount)
+          && isValidPriority(request.resource.data.priority)
+          && request.resource.data.status in ['Planned', 'Converted']
+          // Guard against reverting a Converted item back to Planned (prevents double counting)
+          && !(resource.data.status == 'Converted' && request.resource.data.status == 'Planned');
+        allow delete: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
+      }
+
+      // Installment Payment Records
+      match /payments/{paymentId} {
+        allow read: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
+        allow create, update: if isValidWorkspaceKey(weddingKey)
+          && isAuthorizedClient()
+          && isNonEmptyString(request.resource.data.expenseId, 100)
+          && isPositiveNumber(request.resource.data.amount)
+          && isNonEmptyString(request.resource.data.paymentDate, 20)
+          && isOptionalString(request.resource.data.paymentMethod, 40)
+          && isOptionalString(request.resource.data.notes, 500);
+        allow delete: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
+      }
+
+      // Custom Categories
+      match /categories/{catId} {
+        allow read: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
+        allow create, update: if isValidWorkspaceKey(weddingKey)
+          && isAuthorizedClient()
+          && isNonEmptyString(request.resource.data.name, 80);
+        allow delete: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
+      }
+
+      // Wedding Functions
+      match /functions/{fnId} {
+        allow read: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
+        allow create, update: if isValidWorkspaceKey(weddingKey)
+          && isAuthorizedClient()
+          && isNonEmptyString(request.resource.data.name, 80);
+        allow delete: if isValidWorkspaceKey(weddingKey) && isAuthorizedClient();
+      }
+    }
+  }
+}
